@@ -13,8 +13,10 @@ use time::OffsetDateTime;
 
 use crate::{
     commands::{destroy, exec, run},
-    golden, lume, process, signals, tools, Backend, Config, Paths, Store,
+    golden, lume, process, signals, ssh, tools, Backend, Config, Paths, Store,
 };
+
+const FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 pub struct Options {
     pub name: String,
@@ -35,7 +37,7 @@ pub struct Promoted {
 pub fn promote(paths: &Paths, config: &Config, options: &Options) -> Result<Promoted> {
     let (record, target, ssh_binary) = exec::prepare(paths, config, &options.name)?;
     if record.backend == Backend::Lume {
-        return promote_lume(paths, config, &record, options);
+        return promote_lume(paths, config, &record, &target, &ssh_binary, options);
     }
 
     let destination = destination(
@@ -108,6 +110,8 @@ fn promote_lume(
     paths: &Paths,
     config: &Config,
     record: &crate::VmRecord,
+    target: &ssh::SshTarget,
+    ssh_binary: &Path,
     options: &Options,
 ) -> Result<Promoted> {
     let binary = tools::resolve("lume", config.tools().lume.as_deref(), "tools.lume")?.path;
@@ -131,8 +135,23 @@ fn promote_lume(
 
     // Stopped rather than shut down from inside: `lume shutdown` wants the
     // guest account's password, which vitro does not keep — it authenticates
-    // with a key. `lume::stop` has lume shut the guest down through
-    // Virtualization.framework, which is not a power cut.
+    // with a key. The stop does not flush the guest's disk, so that is asked
+    // of the guest first, and a guest that cannot be asked is not stopped: the
+    // golden would lack whatever it wrote last.
+    let flush = ssh::SshOptions {
+        command: vec![lume::FLUSH_COMMAND.into()],
+        quoting: record.guest.into(),
+        ..ssh::SshOptions::default()
+    };
+    // Bounded, because the state lock is held meanwhile.
+    let deadline = process::Deadline::new(FLUSH_TIMEOUT, "disk flush timeout");
+    match ssh::run_quietly_before(ssh_binary, target, &flush, &deadline)? {
+        0 => {}
+        code => bail!(
+            "cannot flush {}'s disk before stopping it (exit {code})",
+            record.name
+        ),
+    }
     lume::stop(&binary, &record.name)?;
 
     signals::check()?;

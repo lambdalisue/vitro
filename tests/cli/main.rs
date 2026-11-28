@@ -1549,6 +1549,109 @@ fn a_macos_golden_lets_its_account_use_sudo_without_a_password() {
 
 #[cfg(unix)]
 #[test]
+fn a_macos_build_flushes_the_guests_disk_after_its_last_change_and_before_stopping_it() {
+    let sandbox = macos_build_sandbox("10s", &lume_failing_its_setup_check(0));
+
+    sandbox.run(&["build", "macos"]).success();
+
+    let calls = sandbox.calls("lume");
+    let last_change = calls
+        .iter()
+        .rposition(|c| c.starts_with("ssh tahoe-base-building ") && !c.contains(" sync "))
+        .unwrap_or_else(|| panic!("no ssh in {calls:?}"));
+    let sync = calls
+        .iter()
+        .position(|c| c.starts_with("ssh tahoe-base-building sync "))
+        .unwrap_or_else(|| panic!("no sync in {calls:?}"));
+    let stop = calls
+        .iter()
+        .position(|c| c == "stop tahoe-base-building")
+        .unwrap_or_else(|| panic!("no stop in {calls:?}"));
+    assert!(last_change < sync && sync < stop, "{calls:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_provisioned_macos_build_flushes_over_the_key_the_provision_used() {
+    // A provision script may change the account's password or turn password
+    // logins off, so lume's own ssh, which logs in with the preset password,
+    // is not what flushes after it.
+    let sandbox = macos_build_sandbox("10s", &lume_failing_its_setup_check(0));
+    sandbox.write_file("provision.sh", b"true\n");
+    let mut config = std::fs::read_to_string(sandbox.config_file()).unwrap();
+    config.push_str("provision = \"~/provision.sh\"\n");
+    sandbox.write_config(&config);
+    sandbox.fake_bin("ssh", 0);
+    sandbox.fake_bin("scp", 0);
+
+    sandbox.run(&["build", "macos"]).success();
+
+    let lume = sandbox.calls("lume");
+    assert!(
+        !lume
+            .iter()
+            .any(|c| c.starts_with("ssh tahoe-base-building sync ")),
+        "{lume:?}"
+    );
+    let ssh = sandbox.calls("ssh");
+    let script = ssh
+        .iter()
+        .position(|c| c.contains("vitro-script"))
+        .unwrap_or_else(|| panic!("no provision in {ssh:?}"));
+    let sync = ssh
+        .iter()
+        .rposition(|c| c.ends_with(" sync"))
+        .unwrap_or_else(|| panic!("no sync in {ssh:?}"));
+    assert!(script < sync, "{ssh:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn promoting_a_macos_guest_flushes_its_disk_before_stopping_it() {
+    let sandbox = Sandbox::new();
+    sandbox.write_lume_record("macos-7f3a2c", std::process::id());
+    sandbox.fake_bin_with("lume", r#"[ "$1" = get ] && exit 1; exit 0"#);
+    sandbox.fake_bin("ssh", 0);
+
+    sandbox
+        .run(&["promote", "macos-7f3a2c", "--as", "tahoe-dev", "--keep"])
+        .success();
+
+    let ssh = sandbox.calls("ssh");
+    assert!(ssh.iter().any(|c| c.ends_with(" sync")), "{ssh:?}");
+    assert!(
+        sandbox
+            .calls("lume")
+            .contains(&"clone macos-7f3a2c tahoe-dev".to_string()),
+        "{:?}",
+        sandbox.calls("lume")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_macos_guest_whose_disk_cannot_be_flushed_is_neither_stopped_nor_promoted() {
+    let sandbox = Sandbox::new();
+    sandbox.write_lume_record("macos-7f3a2c", std::process::id());
+    sandbox.fake_bin_with("lume", r#"[ "$1" = get ] && exit 1; exit 0"#);
+    sandbox.fake_bin("ssh", 1);
+
+    sandbox
+        .run(&["promote", "macos-7f3a2c", "--as", "tahoe-dev", "--keep"])
+        .failure()
+        .stderr_contains("flush");
+
+    let lume = sandbox.calls("lume");
+    assert!(
+        !lume
+            .iter()
+            .any(|c| c.starts_with("stop ") || c.starts_with("clone ")),
+        "{lume:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_macos_build_that_cannot_reach_the_guest_says_what_lume_setup_said() {
     let sandbox = macos_build_sandbox("10s", &lume_failing_its_setup_check(1));
 
