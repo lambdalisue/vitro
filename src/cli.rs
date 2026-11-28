@@ -98,7 +98,8 @@ pub enum Command {
     /// Run a command in a VM and pass its exit code through
     ///
     /// The VM can be left out while only one is running: when the first word
-    /// names no VM, the whole line is the command.
+    /// names no VM, the whole line is the command. A `--` between the VM and
+    /// the command is taken as a separator, as `run` takes it.
     Exec {
         /// Copy this host directory into the guest first, minus what
         /// .gitignore leaves out, and run the command inside it
