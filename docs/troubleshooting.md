@@ -97,6 +97,20 @@ lume waits for that only when it installs and sets up in one command.
 When it expires, vitro terminates the active subprocess before cleaning up.
 Stopping a VM and restoring an existing golden can take additional time.
 
+## A macOS VM opens on Setup Assistant
+
+`run` says `… opens on Setup Assistant rather than the desktop` when the
+golden still has loginwindow start Setup Assistant's post-login panes ("Update
+Mac Automatically", "Sign In to Your Apple Account", …) at every login. A
+golden built before vitro withdrew that request does, and so can one whose
+build lost its last writes to the guest's disk; rebuild it with `vitro build
+macos`.
+
+Do not end Setup Assistant from inside the guest to get past it. loginwindow
+takes that as setup being abandoned and logs the account out, and the automatic
+logon does not bring it back until the guest restarts — where Setup Assistant
+opens again.
+
 ## `vitro exec` runs the wrong thing
 
 Arguments are passed through as separate words. A pipeline or a redirect
