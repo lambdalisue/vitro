@@ -604,12 +604,24 @@ fn finish_lume(
             if code != 0 {
                 bail!("the provision script exited with {code}");
             }
-            Ok(())
+            // Over the key the script used: the script may have changed the
+            // password lume's own ssh logs in with.
+            let flush = ssh::SshOptions {
+                command: vec![lume::FLUSH_COMMAND.into()],
+                quoting: image.guest.into(),
+                ..ssh::SshOptions::default()
+            };
+            match ssh::run_quietly_before(&ssh, &target, &flush, deadline)? {
+                0 => Ok(()),
+                code => bail!("cannot flush {staging}'s disk before stopping it (exit {code})"),
+            }
         })();
         let _ = fs::remove_dir_all(&dir);
         provisioned?;
+    } else {
+        run(&lume::ssh_args(staging, lume::FLUSH_COMMAND))
+            .with_context(|| format!("cannot flush {staging}'s disk before stopping it"))?;
     }
-
     lume::stop_until(binary, staging, deadline)?;
 
     // A clone on APFS is made by reference, so this is seconds rather than the

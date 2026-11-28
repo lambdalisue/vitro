@@ -126,13 +126,22 @@ pub fn stop_args(name: &str) -> Vec<String> {
 /// interrupted.
 const STOP_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The guest command to run before [`stop`] when what the guest wrote has to
+/// outlive it.
+///
+/// Stopping is not a shutdown the guest takes part in: with lume 0.6.1, a file
+/// written seconds before the stop was gone when the VM next booted, and one
+/// written before a `sync` was there.
+pub const FLUSH_COMMAND: &str = "sync";
+
 /// Stop a guest lume is running, and return once it has stopped.
 ///
 /// Through the `lume run` process that holds the guest rather than `lume
 /// stop`: lume 0.5.3 answers `lume stop` with exit status 130 and leaves the
-/// guest running, while an interrupt to the holding process shuts the guest
-/// down cleanly. `lume stop` remains the fallback for a guest no such process
-/// holds, such as one `lume serve` started.
+/// guest running, while an interrupt to the holding process stops it. Either
+/// way the guest does not flush its disk first; see [`FLUSH_COMMAND`]. `lume
+/// stop` remains the fallback for a guest no such process holds, such as one
+/// `lume serve` started.
 pub fn stop(binary: &Path, name: &str) -> Result<()> {
     let Some((pid, start)) = SysinfoProbe::new().find_by_command(&["lume", "run", name]) else {
         return run(binary, &stop_args(name)).map(drop);

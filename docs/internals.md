@@ -47,6 +47,11 @@ running produces an image that boots into a repair.
 QMP is Unix-socket only. A Windows host would need the named-pipe transport,
 which vitro does not implement; there a guest is stopped over SSH instead.
 
+A macOS guest is stopped by lume, which does not let the guest flush its disk
+first: what it wrote in the last seconds is gone at its next boot. So before a
+stop whose result is kept — the end of `build`, and `promote` — vitro runs
+`sync` in the guest, and does not stop a guest it cannot ask.
+
 ## The monitor, and the screen
 
 `screenshot` asks QEMU rather than the guest, so it works even when the guest
