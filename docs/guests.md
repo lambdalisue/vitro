@@ -176,14 +176,15 @@ an address and then open port 22, and those are not the same moment.
 
 ### Working in a macOS guest
 
-- The account is the one lume's preset creates, and its `sudo` asks for the
-  password, which the preset sets to the account's name. So anything that needs
-  root has to be handed it — `vitro restart` refuses a macOS guest for that
-  reason, where a Linux guest's passwordless `sudo` lets it through.
+- The account is the one lume's preset creates, with the account's name as its
+  password. The build lets it use `sudo` without that password, as a Linux
+  guest's account can, so `vitro restart` and anything else that needs root
+  goes through. An image built before vitro did this asks for the password,
+  and `vitro restart` refuses its VMs; rebuild it.
 - The Command Line Tools (clang, git, make) are not installed, and their usual
   installer is a dialog nobody can answer over SSH. `softwareupdate` offers
   them instead once a marker file exists; `examples/provision/macos-devtools.sh`
-  does that, installs Rust and Homebrew, and hands sudo its password.
+  does that and installs Rust and Homebrew.
 - `vitro exec` gets a zsh that is not a login shell, so only `~/.zshenv` is
   read. A tool that adds itself to PATH in `~/.zprofile`, as Homebrew's
   instructions say, is found in `vitro ssh` and not in `vitro exec`.

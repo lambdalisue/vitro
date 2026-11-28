@@ -9,8 +9,10 @@
 #   unattended = "tahoe"
 #   provision  = "~/path/to/macos-devtools.sh"
 #
-# The preset's account needs its password for sudo, and lume's presets set it
-# to the account name, so `lume` unless VITRO_SUDO_PASSWORD says otherwise.
+# vitro lets the preset's account use sudo without a password before this runs,
+# but a VM from an image an older vitro built still asks for it. lume's presets
+# set it to the account name, so `lume` unless VITRO_SUDO_PASSWORD says
+# otherwise; sudo ignores it where none is needed.
 # Whatever is already installed is left alone, so the script can also bring a
 # running VM up to date with `vitro exec --script`.
 set -euo pipefail

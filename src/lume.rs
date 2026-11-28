@@ -229,6 +229,22 @@ pub fn quiet_setup_assistant_command() -> String {
     .join("; ")
 }
 
+/// A guest command that lets the preset's account use sudo without its
+/// password, as a Linux guest's account can.
+///
+/// The password is lume's published one, so asking for it protects nothing,
+/// and without this every command that needs root — `vitro restart` among
+/// them — has to be handed it. The file is checked before it is put in place,
+/// because a sudoers file sudo cannot parse locks every account out of sudo.
+pub fn passwordless_sudo_command() -> String {
+    let rule = format!("{PRESET_USER} ALL=(ALL) NOPASSWD: ALL");
+    let script = format!(
+        "f=/etc/sudoers.d/vitro; printf \"%s\\n\" \"{rule}\" > \"$f.new\" && \
+         chmod 0440 \"$f.new\" && visudo -cf \"$f.new\" >/dev/null && mv \"$f.new\" \"$f\""
+    );
+    format!("printf '%s\\n' '{PRESET_PASSWORD}' | sudo -S -p '' /bin/sh -c '{script}'")
+}
+
 pub fn get_args(name: &str) -> Vec<String> {
     vec!["get".into(), name.into(), "--format".into(), "json".into()]
 }
@@ -539,6 +555,31 @@ mod tests {
             script.contains(&format!("printf '%s\\n' '{PRESET_PASSWORD}' | sudo -S")),
             "{script}"
         );
+    }
+
+    #[test]
+    fn the_presets_account_is_given_sudo_without_a_password() {
+        let script = passwordless_sudo_command();
+
+        assert!(
+            script.contains(&format!("{PRESET_USER} ALL=(ALL) NOPASSWD: ALL")),
+            "{script}"
+        );
+        assert!(script.contains("/etc/sudoers.d/vitro"), "{script}");
+        assert!(
+            script.contains(&format!("printf '%s\\n' '{PRESET_PASSWORD}' | sudo -S")),
+            "{script}"
+        );
+    }
+
+    #[test]
+    fn a_sudoers_file_sudo_would_reject_is_never_put_in_place() {
+        let script = passwordless_sudo_command();
+        let check = script.find("visudo -cf").expect(&script);
+        let place = script.find("mv ").expect(&script);
+
+        assert!(check < place, "{script}");
+        assert!(script[check..place].contains("&&"), "{script}");
     }
 
     #[test]

@@ -80,8 +80,13 @@ pub fn restart(paths: &Paths, config: &Config, name: &str, options: &Options) ->
     match ssh::run_quietly(&ssh_binary, &target, &request)? {
         0 | 255 => {}
         code => bail!(
-            "{} refused to restart (exit {code}); a Unix guest needs passwordless sudo for it",
-            record.name
+            "{} refused to restart (exit {code}); a Unix guest needs passwordless sudo for it{}",
+            record.name,
+            match record.backend {
+                Backend::Lume =>
+                    ", which a macOS image built before vitro granted it lacks; rebuild the image",
+                Backend::Qemu => "",
+            }
         ),
     }
 

@@ -627,6 +627,22 @@ fn a_guest_that_refuses_to_restart_is_reported_rather_than_waited_on() {
 
 #[cfg(unix)]
 #[test]
+fn a_macos_guest_that_refuses_to_restart_says_its_image_needs_rebuilding() {
+    let sandbox = Sandbox::new();
+    sandbox.write_lume_record("macos-7f3a2c", std::process::id());
+    sandbox.fake_bin_with(
+        "ssh",
+        r#"case "$*" in *boottime*) echo first-boot; exit 0 ;; *shutdown*) exit 1 ;; esac; exit 0"#,
+    );
+
+    sandbox
+        .run(&["restart", "macos-7f3a2c"])
+        .failure()
+        .stderr_contains("rebuild");
+}
+
+#[cfg(unix)]
+#[test]
 fn wait_returns_once_the_vm_answers() {
     let sandbox = Sandbox::new();
     sandbox.write_vm_record("linux-7f3a2c", std::process::id(), 53422);
@@ -1415,6 +1431,25 @@ fn a_macos_build_finishes_the_guest_itself_when_lume_cannot_check_its_setup() {
         .unwrap_or_else(|| panic!("no key ssh in {calls:?}"));
     assert!(setup < finish && finish < key, "{calls:?}");
     at("clone tahoe-base-building tahoe-base");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_macos_golden_lets_its_account_use_sudo_without_a_password() {
+    let sandbox = macos_build_sandbox("10s", &lume_failing_its_setup_check(0));
+
+    sandbox.run(&["build", "macos"]).success();
+
+    let calls = sandbox.calls("lume");
+    let position = |found: &dyn Fn(&String) -> bool| {
+        calls
+            .iter()
+            .position(found)
+            .unwrap_or_else(|| panic!("not found in {calls:?}"))
+    };
+    let sudo = position(&|c| c.starts_with("ssh tahoe-base-building ") && c.contains("NOPASSWD"));
+    let clone = position(&|c| c.starts_with("clone tahoe-base-building tahoe-base"));
+    assert!(sudo < clone, "{calls:?}");
 }
 
 #[cfg(unix)]
