@@ -144,6 +144,9 @@ command naming `git`.
 - On a macOS guest, do not script windows with `osascript` and System Events:
   it is refused for Accessibility (-1719). Take a `screenshot`, then `drag`
   the window's corner to resize it or its title bar to move it.
+- If `run` says a macOS VM opens on Setup Assistant, do not `killall` it or
+  click through it: ending it logs the account out. Tell the user the golden
+  needs rebuilding.
 - On a macOS guest, `sudo` needs no password, as on Linux. If it asks for one,
   or `restart` refuses, the image was built by an older vitro: tell the user
   to rebuild it rather than feeding sudo a password.

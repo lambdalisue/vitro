@@ -35,6 +35,9 @@ const SERIAL_LOG: &str = "serial.log";
 const QEMU_LOG: &str = "qemu.log";
 const PIDFILE: &str = "qemu.pid";
 const KNOWN_HOSTS: &str = "known_hosts";
+/// How long the Setup Assistant warning may hold up a VM that is already up:
+/// the warning is advice, and a guest too slow to answer still gets to run.
+const SETUP_ASSISTANT_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct Options {
     pub image: String,
@@ -254,9 +257,48 @@ fn run_lume(
     ssh::wait_until_reachable(&ssh_binary, &target, left, || {
         process::is_running(&SysinfoProbe::new(), pid, pid_start_time)
     })?;
+    warn_if_setup_assistant_pending(&ssh_binary, &target, &record, golden);
 
     guard.commit();
     Ok(record)
+}
+
+/// Say so when the golden still has loginwindow start Setup Assistant, which
+/// owns the screen until somebody clicks through it.
+///
+/// Only said, not repaired: by the time SSH answers, the automatic logon has
+/// already started it, and ending it logs the account out until the guest
+/// restarts, when it opens again. A rebuilt golden does not ask for it. A
+/// guest that cannot be asked is left alone; this is advice, not a condition
+/// for the VM to run.
+fn warn_if_setup_assistant_pending(
+    ssh_binary: &Path,
+    target: &ssh::SshTarget,
+    record: &VmRecord,
+    golden: &str,
+) {
+    let probe = ssh::SshOptions {
+        command: vec![
+            "sh".into(),
+            "-c".into(),
+            lume::setup_assistant_pending_command(),
+        ],
+        quoting: record.guest.into(),
+        connect_timeout: Some(SETUP_ASSISTANT_PROBE_TIMEOUT),
+        ..ssh::SshOptions::default()
+    };
+    let deadline = process::Deadline::new(
+        SETUP_ASSISTANT_PROBE_TIMEOUT,
+        "Setup Assistant probe timeout",
+    );
+    if let Ok(0) = ssh::run_quietly_before(ssh_binary, target, &probe, &deadline) {
+        eprintln!(
+            "vitro: {} opens on Setup Assistant rather than the desktop, because the golden \
+             {golden:?} still asks for it at every login, as one an earlier vitro built can; \
+             rebuild it with `vitro build {}`",
+            record.name, record.image
+        );
+    }
 }
 
 /// What to do with a VM once `run` has started it.

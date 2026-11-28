@@ -196,7 +196,8 @@ an address and then open port 22, and those are not the same moment.
   closes them and withdraws that request before the image becomes a golden.
   It also turns off the automatic macOS install, which would bring them back
   after an upgrade and restart the guest under whatever it was running. An
-  image built before vitro did this keeps opening on them; rebuild it.
+  image built before vitro did this keeps opening on them, and `vitro run`
+  says so when it starts a VM from one; rebuild it.
 - Scripting another program's windows from `vitro exec` is refused. `osascript`
   driving System Events fails with "not allowed assistive access" (-1719),
   because Accessibility has to be granted in System Settings and nothing in

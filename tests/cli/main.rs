@@ -1360,6 +1360,101 @@ fn macos_build_sandbox(timeout: &str, body: &str) -> Sandbox {
     sandbox
 }
 
+/// A sandbox where `vitro run macos` reaches a guest whose loginwindow still
+/// asks for Setup Assistant when `armed`. The fake lume's `run` leaves a process
+/// behind that names the VM, as the real one does, because `run` watches it.
+#[cfg(unix)]
+fn macos_run_sandbox(armed: bool) -> Sandbox {
+    let sandbox = Sandbox::new();
+    sandbox.write_file(
+        ".local/share/vitro/ssh/id_ed25519.pub",
+        b"ssh-ed25519 AAAA test",
+    );
+    sandbox.write_config(
+        r#"
+        [images.macos]
+        backend = "lume"
+        golden = "tahoe-base"
+        guest = "unix"
+        ssh_user = "lume"
+        ssh_key = "~/.local/share/vitro/ssh/id_ed25519"
+    "#,
+    );
+    sandbox.fake_bin_with(
+        "lume",
+        r#"
+        case "$1" in
+          run) "$0" hold "$2" </dev/null >/dev/null 2>&1 & exit 0 ;;
+          hold) sleep 10; exit 0 ;;
+          get) printf '%s\n' '[{"name":"'"$2"'","status":"running","ipAddress":"192.0.2.1","sshAvailable":true}]' ;;
+        esac
+        exit 0
+    "#,
+    );
+    sandbox.fake_bin_with(
+        "ssh",
+        &format!(
+            r#"case "$*" in *MiniBuddyLaunch*) exit {} ;; esac; exit 0"#,
+            if armed { 0 } else { 1 }
+        ),
+    );
+    sandbox
+}
+
+#[cfg(unix)]
+#[test]
+fn a_macos_vm_from_a_golden_that_still_asks_for_setup_assistant_says_to_rebuild_it() {
+    let sandbox = macos_run_sandbox(true);
+
+    sandbox
+        .run(&["run", "macos", "--name", "macos-7f3a2c", "--", "true"])
+        .success()
+        .stderr_contains("Setup Assistant")
+        .stderr_contains("vitro build macos");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_macos_guest_that_never_answers_whether_setup_assistant_is_pending_still_runs() {
+    let sandbox = macos_run_sandbox(true);
+    sandbox.fake_bin_with(
+        "ssh",
+        r#"case "$*" in *MiniBuddyLaunch*) exec sleep 60 ;; esac; exit 0"#,
+    );
+
+    let started = std::time::Instant::now();
+    let run = sandbox
+        .run(&["run", "macos", "--name", "macos-7f3a2c", "--", "true"])
+        .success();
+
+    assert!(!run.stderr.contains("Setup Assistant"), "{}", run.stderr);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(9),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_macos_vm_from_a_quiet_golden_says_nothing_of_setup_assistant() {
+    let sandbox = macos_run_sandbox(false);
+
+    let run = sandbox
+        .run(&["run", "macos", "--name", "macos-7f3a2c", "--", "true"])
+        .success();
+
+    assert!(!run.stderr.contains("Setup Assistant"), "{}", run.stderr);
+    assert!(
+        sandbox
+            .calls("ssh")
+            .iter()
+            .any(|c| c.contains("MiniBuddyLaunch")),
+        "{:?}",
+        sandbox.calls("ssh")
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn macos_build_deadline_bounds_each_backend_process() {

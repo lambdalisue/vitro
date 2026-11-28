@@ -553,6 +553,26 @@ pub fn run_quietly(ssh: &Path, target: &SshTarget, options: &SshOptions) -> Resu
     Ok(status.code().unwrap_or(255))
 }
 
+/// [`run_quietly`] that gives up when `deadline` passes, for a command whose
+/// guest may stop answering after the connection is made.
+pub fn run_quietly_before(
+    ssh: &Path,
+    target: &SshTarget,
+    options: &SshOptions,
+    deadline: &crate::process::Deadline,
+) -> Result<i32> {
+    let status = deadline
+        .status(
+            Command::new(ssh)
+                .args(ssh_args(target, options))
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        )
+        .with_context(|| format!("cannot run {}", ssh.display()))?;
+    Ok(status.code().unwrap_or(255))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

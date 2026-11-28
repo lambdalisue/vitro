@@ -229,6 +229,20 @@ pub fn quiet_setup_assistant_command() -> String {
     .join("; ")
 }
 
+/// A guest command that succeeds when loginwindow will start Setup Assistant
+/// at the account's logins, as it does in a golden built before
+/// [`quiet_setup_assistant_command`] existed.
+///
+/// loginwindow asks only whether `MiniBuddyLaunch` exists, whatever its
+/// value, so this asks the same. It reads the account's own file and not the
+/// host-specific one, because a clone is a new host and never reads the
+/// golden's.
+pub fn setup_assistant_pending_command() -> String {
+    "plutil -extract MiniBuddyLaunch raw -o - ~/Library/Preferences/com.apple.loginwindow.plist \
+     >/dev/null 2>&1"
+        .into()
+}
+
 /// A guest command that lets the preset's account use sudo without its
 /// password, as a Linux guest's account can.
 ///
