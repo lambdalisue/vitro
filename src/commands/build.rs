@@ -576,6 +576,8 @@ fn finish_lume(
         &lume::quiet_setup_assistant_command(),
     ))
     .with_context(|| format!("cannot keep Setup Assistant from opening in {staging}"))?;
+    run(&lume::ssh_args(staging, &lume::passwordless_sudo_command()))
+        .with_context(|| format!("cannot let {staging}'s account use sudo without a password"))?;
 
     if let Some(script) = &spec.provision {
         let cfg_tools = config.tools();
