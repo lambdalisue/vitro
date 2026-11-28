@@ -316,6 +316,43 @@ fn exec_without_a_vm_runs_the_whole_line_in_the_only_running_one() {
 
 #[cfg(unix)]
 #[test]
+fn exec_takes_a_separator_after_the_vm_as_run_does() {
+    let sandbox = Sandbox::new();
+    sandbox.write_vm_record("linux-7f3a2c", std::process::id(), 53422);
+    sandbox.fake_bin("ssh", 0);
+
+    sandbox.run(&["exec", "linux", "--", "ls", "-la"]).success();
+
+    let call = sandbox.calls("ssh").pop().expect("ssh should have run");
+    assert!(call.ends_with("53422 dev@127.0.0.1 -- ls -la"), "{call}");
+}
+
+#[cfg(unix)]
+#[test]
+fn exec_without_a_vm_passes_on_a_second_separator_its_parser_left() {
+    let sandbox = Sandbox::new();
+    sandbox.write_vm_record("linux-7f3a2c", std::process::id(), 53422);
+    let script = sandbox.write_file("setup.sh", b"#!/bin/sh\necho hi\n");
+    sandbox.fake_bin("ssh", 0);
+    sandbox.fake_bin("scp", 0);
+
+    sandbox
+        .run(&[
+            "exec",
+            "--script",
+            script.to_str().unwrap(),
+            "--",
+            "--",
+            "-input",
+        ])
+        .success();
+
+    let ssh = sandbox.calls("ssh").pop().expect("ssh should have run");
+    assert!(ssh.ends_with(" -- -input"), "{ssh}");
+}
+
+#[cfg(unix)]
+#[test]
 fn exec_writes_the_directory_and_variables_in_front_of_the_command() {
     let sandbox = Sandbox::new();
     sandbox.write_vm_record("linux-7f3a2c", std::process::id(), 53422);

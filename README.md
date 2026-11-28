@@ -248,7 +248,8 @@ A VM can be named by its full name, by the image it was started from, or by
 any unambiguous prefix — `vitro exec windows cargo test` reaches the one
 Windows VM. A name that fits several lists the candidates rather than picking
 for you. Where the table shows `[<vm>]`, the VM can be left out while only one
-is running.
+is running. `exec` needs no `--` before the command, but takes one there as
+`run` does: `vitro exec windows -- cargo test` is the same command.
 
 Exit codes are `0` success, `1` failure, `2` a bad command line — except
 `exec` and `run … -- <cmd>`, which return whatever the guest's command

@@ -288,6 +288,12 @@ impl Store {
     /// command, and it goes to the one VM that is running. A word that names
     /// several VMs is refused rather than run, because a command that happens
     /// to share a VM's prefix should not be guessed into either role.
+    ///
+    /// A `--` between the VM and the command is the separator `run` asks for,
+    /// and is dropped: it would otherwise reach the guest's shell as the start
+    /// of the line, where bash and zsh both read it as an option of their own.
+    /// Without a VM the parser has already taken the separator, so a `--`
+    /// still in front is a word the user meant to pass on.
     pub fn split_leading_vm(
         &self,
         words: &[String],
@@ -296,7 +302,11 @@ impl Store {
         if let [first, rest @ ..] = words {
             if !rest.is_empty() {
                 if let Some(name) = self.find(first)? {
-                    return Ok((name, rest.to_vec()));
+                    let command = after_separator(rest);
+                    if command.is_empty() {
+                        bail!("nothing to run after `--`");
+                    }
+                    return Ok((name, command.to_vec()));
                 }
             }
         }
@@ -312,7 +322,7 @@ impl Store {
     ) -> Result<(String, Vec<String>)> {
         if let [first, rest @ ..] = words {
             if let Some(name) = self.find(first)? {
-                return Ok((name, rest.to_vec()));
+                return Ok((name, after_separator(rest).to_vec()));
             }
         }
         Ok((self.resolve_or_sole(None, probe)?, words.to_vec()))
@@ -411,6 +421,13 @@ impl Store {
             }
             Err(e) => Err(e).with_context(|| format!("cannot lock {}", path.display())),
         }
+    }
+}
+
+fn after_separator(words: &[String]) -> &[String] {
+    match words {
+        [first, rest @ ..] if first == "--" => rest,
+        _ => words,
     }
 }
 
@@ -798,6 +815,76 @@ mod tests {
             .to_string();
 
         assert!(err.contains("linux-a, linux-b"), "{err}");
+    }
+
+    #[test]
+    fn a_separator_after_the_vm_parts_it_from_the_command_and_reaches_no_guest() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::new(temp.path());
+        store
+            .save(&record_from("linux-7f3a2c", "linux", 100))
+            .unwrap();
+
+        let (name, command) = store
+            .split_leading_vm(&words("linux -- cargo test -- -q"), &FakeProbe::empty())
+            .unwrap();
+
+        assert_eq!(name, "linux-7f3a2c");
+        assert_eq!(command, ["cargo", "test", "--", "-q"]);
+    }
+
+    #[test]
+    fn a_separator_left_when_the_vm_is_omitted_is_the_users_own_word() {
+        // The parser has already taken the separator in front of the first
+        // word, so a `--` still there was typed a second time on purpose.
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::new(temp.path());
+        store
+            .save(&record_from("linux-7f3a2c", "linux", 100))
+            .unwrap();
+        let probe = FakeProbe::with(100, record("x").pid_start_time);
+
+        let (_, command) = store
+            .split_leading_vm(&words("-- cargo test"), &probe)
+            .unwrap();
+        let (_, arguments) = store
+            .split_optional_vm(&words("-- -input"), &probe)
+            .unwrap();
+
+        assert_eq!(command, ["--", "cargo", "test"]);
+        assert_eq!(arguments, ["--", "-input"]);
+    }
+
+    #[test]
+    fn a_separator_with_no_command_after_it_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::new(temp.path());
+        store
+            .save(&record_from("linux-7f3a2c", "linux", 100))
+            .unwrap();
+
+        let err = store
+            .split_leading_vm(&words("linux --"), &FakeProbe::empty())
+            .unwrap_err()
+            .to_string();
+
+        assert!(err.contains("--"), "{err}");
+    }
+
+    #[test]
+    fn a_separator_after_the_vm_is_not_one_of_a_scripts_arguments() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::new(temp.path());
+        store
+            .save(&record_from("linux-7f3a2c", "linux", 100))
+            .unwrap();
+
+        let (name, rest) = store
+            .split_optional_vm(&words("linux -- --verbose"), &FakeProbe::empty())
+            .unwrap();
+
+        assert_eq!(name, "linux-7f3a2c");
+        assert_eq!(rest, ["--verbose"]);
     }
 
     #[test]
