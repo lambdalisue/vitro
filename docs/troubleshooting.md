@@ -148,3 +148,17 @@ hand.
 `ls --prune` removes records whose process is gone. A record is trusted only as
 far as the process it names still exists *and* still has the start time it had
 when the record was written, so a recycled PID does not resurrect a dead VM.
+
+## `destroy` says it is not allowed to stop the VM
+
+```
+VM "linux-7f3a2c" (pid 4242) is running, but this process is not allowed to stop it
+```
+
+A sandbox, such as the one a coding agent runs its commands in, can keep a
+command from signalling processes it did not start. vitro then leaves the VM
+and its record as they are. Run the same `vitro destroy` outside the sandbox.
+
+`vitro destroy --graceful` asks a Linux guest to shut down over QEMU's monitor
+socket instead of signalling it, so it also works from inside a sandbox that
+allows connecting to that socket.
