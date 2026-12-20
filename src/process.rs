@@ -147,6 +147,23 @@ pub fn kill(pid: u32) {
     }
 }
 
+/// Whether this process may signal that one. False only when the system says
+/// it may not; a process that is gone is not a refusal.
+pub fn may_signal(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        // Signal 0 delivers nothing and still checks the permission.
+        let refused = unsafe { libc_kill(pid as i32, 0) } != 0
+            && std::io::Error::last_os_error().kind() == std::io::ErrorKind::PermissionDenied;
+        !refused
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
 /// Wait for a process to disappear, re-probing as it goes.
 ///
 /// Returns whether it is gone. The probe is rebuilt on each poll because a
@@ -218,13 +235,11 @@ const TERM_TIMEOUT: Duration = Duration::from_secs(10);
 const KILL_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[cfg(unix)]
-unsafe fn libc_kill(pid: i32, signal: i32) {
+unsafe fn libc_kill(pid: i32, signal: i32) -> i32 {
     extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
     }
-    unsafe {
-        kill(pid, signal);
-    }
+    unsafe { kill(pid, signal) }
 }
 
 #[cfg(test)]

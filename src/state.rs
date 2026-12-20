@@ -91,10 +91,75 @@ impl Default for SysinfoProbe {
 
 impl ProcessProbe for SysinfoProbe {
     fn start_time(&self, pid: u32) -> Option<u64> {
-        self.system
+        let seen = self
+            .system
             .process(sysinfo::Pid::from_u32(pid))
             .map(|p| p.start_time())
+            // What sysinfo reports for a process it could not inspect.
+            .filter(|start| *start != 0);
+        #[cfg(target_os = "macos")]
+        let seen = seen.or_else(|| kernel_start_time(pid));
+        seen
     }
+}
+
+/// The start time the kernel's process table holds, for a process `sysinfo`
+/// cannot see.
+///
+/// A macOS sandbox refuses `proc_pidinfo`, which `sysinfo` relies on, for every
+/// process the sandboxed command did not start. A running guest then looks
+/// gone, and a guest that looks gone loses its record and its disk while QEMU
+/// keeps its memory. The process table stays readable in there, and holds the
+/// same start time.
+#[cfg(target_os = "macos")]
+fn kernel_start_time(pid: u32) -> Option<u64> {
+    use std::ffi::{c_int, c_uint, c_void};
+
+    extern "C" {
+        fn sysctl(
+            name: *mut c_int,
+            name_len: c_uint,
+            old: *mut c_void,
+            old_len: *mut usize,
+            new: *mut c_void,
+            new_len: usize,
+        ) -> c_int;
+    }
+    const CTL_KERN: c_int = 1;
+    const KERN_PROC: c_int = 14;
+    const KERN_PROC_PID: c_int = 1;
+    // `struct kinfo_proc` from <sys/sysctl.h> on 64-bit macOS, which the libc
+    // crate does not define: its size, and where two of its fields sit.
+    const SIZE: usize = 648;
+    const START_SECONDS: std::ops::Range<usize> = 0..8;
+    const STATUS: usize = 36;
+    const ZOMBIE: u8 = 5;
+
+    let mut name = [
+        CTL_KERN,
+        KERN_PROC,
+        KERN_PROC_PID,
+        c_int::try_from(pid).ok()?,
+    ];
+    let mut info = [0u8; SIZE];
+    let mut len = SIZE;
+    // SAFETY: `name` and `info` outlive the call, and both lengths are theirs.
+    let status = unsafe {
+        sysctl(
+            name.as_mut_ptr(),
+            name.len() as c_uint,
+            info.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    // A PID nobody has is a success that returns nothing.
+    if status != 0 || len != SIZE || info[STATUS] == ZOMBIE {
+        return None;
+    }
+    let seconds = i64::from_ne_bytes(info[START_SECONDS].try_into().ok()?);
+    u64::try_from(seconds).ok()
 }
 
 impl SysinfoProbe {
@@ -525,6 +590,41 @@ mod tests {
         let record = record("linux-7f3a2c");
 
         assert_eq!(record.liveness(&FakeProbe::empty()), Liveness::Dead);
+    }
+
+    /// PID 1 stands in for a guest seen from inside a sandbox: in both cases
+    /// macOS refuses `proc_pidinfo` for a process that is running.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_process_that_may_not_be_inspected_still_has_a_start_time() {
+        let start = SysinfoProbe::new().start_time(1);
+
+        assert!(start.is_some_and(|start| start > 0), "{start:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_process_nobody_has_waited_for_is_gone() {
+        let mut child = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        let pid = child.id();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while kernel_start_time(pid).is_some() {
+            assert!(std::time::Instant::now() < deadline, "{pid} never exited");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        child.wait().unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_kernel_and_sysinfo_agree_on_a_start_time() {
+        // Records hold sysinfo's number, so the fallback must give the same one.
+        let pid = std::process::id();
+
+        let probe = SysinfoProbe::new();
+        let sysinfo = probe.system.process(sysinfo::Pid::from_u32(pid)).unwrap();
+
+        assert_eq!(kernel_start_time(pid), Some(sysinfo.start_time()));
     }
 
     #[test]

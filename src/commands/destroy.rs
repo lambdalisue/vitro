@@ -98,6 +98,20 @@ pub fn remove(store: &Store, name: &str, qmp_socket: Option<&Path>) -> Result<()
 }
 
 fn stop(record: &VmRecord, options: &Options, tools: &ToolPaths) -> Result<Outcome> {
+    let running = process::is_running(&SysinfoProbe::new(), record.pid, record.pid_start_time);
+    // Not for a graceful stop: that one asks over the monitor socket, which a
+    // sandbox may allow while it refuses the signal.
+    if running && !options.graceful && !process::may_signal(record.pid) {
+        bail!(
+            "VM {:?} (pid {}) is running, but this process is not allowed to stop it; \
+             if vitro is running inside a sandbox, run `vitro destroy {}` outside it, \
+             or ask a Linux guest to shut down with --graceful",
+            record.name,
+            record.pid,
+            record.name
+        );
+    }
+
     // Lume first, and whether or not a process is running: the VM is a thing
     // lume keeps on disk, so a stopped one still has to be deleted, and
     // dropping vitro's record alone would strand tens of gigabytes.
@@ -105,8 +119,7 @@ fn stop(record: &VmRecord, options: &Options, tools: &ToolPaths) -> Result<Outco
         return stop_lume(record, options, tools);
     }
 
-    let probe = SysinfoProbe::new();
-    if !process::is_running(&probe, record.pid, record.pid_start_time) {
+    if !running {
         return Ok(Outcome::CleanedUp(record.name.clone()));
     }
 
@@ -272,6 +285,49 @@ mod tests {
 
         assert_eq!(outcomes, [Outcome::CleanedUp("rubble".into())]);
         assert!(!dir.exists());
+    }
+
+    /// A guest seen from inside a sandbox: running, and not ours to signal.
+    /// PID 1 is the process that is always in that position.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_guest_that_may_not_be_signalled_keeps_its_record() {
+        assert!(!process::may_signal(1), "run the tests as an ordinary user");
+        let temp = tempfile::tempdir().unwrap();
+        let paths = Paths::from_env(&Default::default(), temp.path());
+        let store = Store::new(paths.state_dir());
+        let mut r = record("linux-7f3a2c", store.vm_dir("linux-7f3a2c"));
+        r.pid = 1;
+        r.pid_start_time = SysinfoProbe::new().start_time(1).unwrap();
+        store.save(&r).unwrap();
+
+        let err = destroy_one(
+            &paths,
+            &Config::default(),
+            "linux-7f3a2c",
+            &Options { graceful: false },
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert!(err.contains("sandbox"), "{err}");
+        assert_eq!(store.load("linux-7f3a2c").unwrap(), r);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_graceful_stop_does_not_need_permission_to_signal() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut r = record("linux-7f3a2c", temp.path().to_path_buf());
+        r.pid = 1;
+        r.pid_start_time = SysinfoProbe::new().start_time(1).unwrap();
+
+        let err = stop(&r, &Options { graceful: true }, &ToolPaths::default())
+            .unwrap_err()
+            .to_string();
+
+        // Got as far as the monitor, the only thing this stop depends on.
+        assert!(err.contains("monitor socket"), "{err}");
     }
 
     #[test]
