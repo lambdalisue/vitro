@@ -432,6 +432,13 @@ Set-ItemProperty -Path $winlogon -Name DefaultPassword -Value '{{PASSWORD}}' -Ty
 Remove-ItemProperty -Path $winlogon -Name AutoLogonCount -ErrorAction SilentlyContinue
 Note "permanent auto-logon set for {{USER}}"
 
+# Windows expires a local account's password after 42 days unless told not to.
+# Winlogon then stops at a prompt for a new one, so every VM cut from a golden
+# image older than that would lose its desktop while SSH, which logs in with a
+# key, went on working and hid it.
+Set-LocalUser -Name '{{USER}}' -PasswordNeverExpires $true
+Note "password expiry disabled for {{USER}}"
+
 # A logged-in desktop is no use if the display has been switched off: the
 # monitor keeps reporting a framebuffer, so `screenshot` captures a black
 # rectangle and nothing says why. Sleeping the machine is worse still, because
@@ -648,6 +655,22 @@ mod tests {
         assert!(
             script.contains("Remove-ItemProperty") && script.contains("AutoLogonCount"),
             "the answer file's logon count has to go, or the permanent form is undone: {script}"
+        );
+    }
+
+    #[test]
+    fn the_guests_password_never_expires() {
+        // Windows expires a local account's password after 42 days by default,
+        // and an expired one stops the automatic logon at a prompt for a new
+        // password.
+        let script = setup_script(&Answers {
+            user: "dev".into(),
+            ..Answers::default()
+        });
+
+        assert!(
+            script.contains("Set-LocalUser -Name 'dev' -PasswordNeverExpires $true"),
+            "{script}"
         );
     }
 
