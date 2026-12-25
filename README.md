@@ -360,6 +360,9 @@ $ rsync -a ./src/ vitro-linux-7f3a2c:src/
 
 ## Documentation
 
+At [vitro.lambdalisue.com](https://vitro.lambdalisue.com) for the latest release,
+or here:
+
 | | |
 | --- | --- |
 | [docs/guests.md](docs/guests.md) | What each guest needs, and where to get it |
