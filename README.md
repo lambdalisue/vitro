@@ -66,7 +66,15 @@ with it. With Homebrew, on macOS or Linux, one command does both and adds the
 shell completions:
 
 ```console
-$ brew install lambdalisue/vitro/vitro
+$ brew install lambdalisue/tap/vitro
+```
+
+An install from the earlier `lambdalisue/vitro` tap does not move to this one by
+itself. Move it once:
+
+```console
+$ brew tap lambdalisue/tap
+$ brew reinstall lambdalisue/tap/vitro
 ```
 
 With Nix, the flake installs vitro with its shell completions; QEMU comes from

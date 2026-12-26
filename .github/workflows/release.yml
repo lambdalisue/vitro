@@ -143,14 +143,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release download "$TAG" --pattern '*.sha256' --dir dist
-      # HOMEBREW_TAP_TOKEN is a token with contents:write on the tap;
+      # HOMEBREW_TAP_DISPATCH_TOKEN is a token with contents:write on the tap;
       # GITHUB_TOKEN cannot push to another repository. persist-credentials
       # stays false because the verification below runs the release binary,
       # which must not find a credential that can rewrite the tap.
       - uses: actions/checkout@v7
         with:
-          repository: lambdalisue/homebrew-vitro
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          repository: lambdalisue/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_DISPATCH_TOKEN }}
           persist-credentials: false
           path: tap
       - name: Render the formula
@@ -172,16 +172,16 @@ jobs:
           HOMEBREW_NO_ANALYTICS: 1
         run: |
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          tap="$(brew --repository)/Library/Taps/lambdalisue/homebrew-vitro"
+          tap="$(brew --repository)/Library/Taps/lambdalisue/homebrew-tap"
           mkdir -p "$(dirname "$tap")"
           ln -s "$PWD/tap" "$tap"
-          brew install --ignore-dependencies lambdalisue/vitro/vitro
+          brew install --ignore-dependencies lambdalisue/tap/vitro
           "$(brew --prefix)/bin/vitro" --version | grep -Fx "vitro ${TAG#v}"
           test -s "$(brew --prefix)/share/fish/vendor_completions.d/vitro.fish"
       - name: Commit and push
         working-directory: tap
         env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_DISPATCH_TOKEN }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -191,6 +191,10 @@ jobs:
             exit 0
           fi
           git commit -m "vitro ${TAG#v}"
+          # Other projects push to this tap too, and one may have done so since
+          # the checkout. Fetching a public repository needs no credential.
+          git fetch origin main
+          git rebase origin/main
           # The helper reads TAP_TOKEN when git runs it, so the token reaches
           # neither argv nor .git/config. The single quotes are what keep this
           # shell from expanding it first.
