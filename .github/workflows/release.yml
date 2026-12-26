@@ -38,12 +38,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Native runners for every target: vitro runs same-architecture guests
-        # and nothing else, so an aarch64 build that was never run on aarch64
-        # is exactly the kind of claim this project does not make.
+        # Native runners for Linux and Windows. The macOS binaries are
+        # cross-compiled: macOS runners are scarce, and cargo-zigbuild with
+        # Apple's SDK (`.#cross` in flake.nix) links the same system libraries
+        # and signs the arm64 one ad hoc, as Apple's linker does. ci.yml builds
+        # them the same way for every pull request.
         include:
-          - { target: aarch64-apple-darwin, os: macos-15 }
-          - { target: x86_64-apple-darwin, os: macos-15-intel }
+          - { target: aarch64-apple-darwin, os: ubuntu-latest }
+          - { target: x86_64-apple-darwin, os: ubuntu-latest }
           # 22.04 links against an older glibc, so the binary runs on more
           # distributions.
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
@@ -55,8 +57,9 @@ jobs:
           - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
     runs-on: ${{ matrix.os }}
     # Release builds use rustup, not Nix, so a binary never refers into
-    # /nix/store, and they start without caches, so nothing a pull request
-    # wrote can reach a published binary.
+    # /nix/store; the macOS ones take the linker and the SDK from Nix, neither
+    # of which leaves a reference. They start without caches, so nothing a pull
+    # request wrote can reach a published binary.
     steps:
       - uses: actions/checkout@v7
         with:
@@ -77,10 +80,20 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: rustup target add "$TARGET"
       - name: Build
+        if: ${{ !endsWith(matrix.target, '-apple-darwin') }}
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
         run: cargo build --release --locked --target "$TARGET"
+      - uses: cachix/install-nix-action@v31
+        if: endsWith(matrix.target, '-apple-darwin')
+      - name: Cross-build
+        if: endsWith(matrix.target, '-apple-darwin')
+        env:
+          TARGET: ${{ matrix.target }}
+        # rustup's Rust goes before the one of the Nix shell.
+        shell: nix develop .#cross -c bash -eo pipefail {0}
+        run: PATH="$HOME/.cargo/bin:$PATH" cargo zigbuild --release --locked --target "$TARGET"
       - name: Archive
         shell: bash
         env:

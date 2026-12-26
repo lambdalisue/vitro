@@ -27,6 +27,16 @@ lint:
 test:
     cargo test
 
+# Lint, compile and link the macOS code and tests, without running them. Needs
+# `nix develop .#cross`, on Linux or macOS.
+darwin:
+    cargo-zigbuild clippy --locked --all-targets --all-features --target aarch64-apple-darwin -- -D warnings
+    cargo zigbuild --locked --all-targets --target aarch64-apple-darwin
+
+# The macOS binaries a release attaches. Needs `nix develop .#cross`.
+darwin-release:
+    cargo zigbuild --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+
 # Everything CI runs.
 ci: fmt-check lint test
 

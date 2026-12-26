@@ -20,6 +20,9 @@ jobs:
   # the one where a portability mistake would otherwise go unnoticed until
   # somebody tried it.
   #
+  # macOS is not here: `darwin` below compiles its code on Linux, and native.yml
+  # runs the tests on a Mac when asked.
+  #
   # On Windows, everything that touches a Unix socket, a file mode or a signal
   # is behind `cfg(unix)` with a Windows counterpart, and this is the only
   # place those branches compile. The fake-binary scaffolding the integration
@@ -30,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -67,9 +70,40 @@ jobs:
         env:
           CI: "1"
 
+  # The macOS code and tests linted, compiled and linked without a Mac, then the
+  # binaries as release.yml builds them, so a release is never their first
+  # build. They are kept a few days for trying a pull request on a Mac.
+  darwin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+      - uses: nicknovitski/nix-develop@v1
+        with:
+          arguments: .#cross
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: darwin-cross-${{ hashFiles('flake.nix', 'flake.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: just darwin
+      # Like the release, with rustup's Rust before the one of the shell.
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: PATH="$HOME/.cargo/bin:$PATH" just darwin-release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: darwin
+          path: target/*-apple-darwin/release/vitro
+          if-no-files-found: error
+          retention-days: 3
+
   # The package `nix profile install github:lambdalisue/vitro` installs, built
-  # on every system the flake lists from the archive GitHub serves — the
-  # source such an install fetches — so it cannot break unnoticed.
+  # from the archive GitHub serves — the source such an install fetches — so it
+  # cannot break unnoticed. Linux only: macOS runners are scarce, so a Mac finds
+  # each release in the cache (release.yml) but compiles main from source until
+  # somebody runs native.yml on it.
   #
   # Builds on main are pushed to the Cachix cache named by the CACHIX_CACHE
   # repository variable, so an install downloads instead of compiling. Pull
@@ -79,6 +113,7 @@ jobs:
   nix:
     uses: lambdalisue/nix-github-release/.github/workflows/build.yml@v0.1.3
     with:
+      runners: '["ubuntu-latest", "ubuntu-24.04-arm"]'
       cachix-cache: ${{ vars.CACHIX_CACHE }}
     secrets:
       cachix-auth-token: ${{ github.ref == 'refs/heads/main' && secrets.CACHIX_AUTH_TOKEN || '' }}
