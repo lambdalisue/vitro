@@ -141,9 +141,9 @@ firmware's boot prompt — without which the installer never reaches its first
 screen. The answer file bypasses the TPM, Secure Boot and RAM checks that the
 QEMU `virt` machine cannot satisfy, installs to the second disk rather than the
 seed, and hands over to a script that installs OpenSSH, authorises your key,
-sets a permanent automatic logon, turns off the display and sleep timeouts, and
-switches off automatic updates, which would otherwise restart the guest under
-whatever it was running.
+sets a permanent automatic logon and keeps its password from expiring, turns off
+the display and sleep timeouts, and switches off automatic updates, which would
+otherwise restart the guest under whatever it was running.
 
 The account's password is generated and printed once, at the end of the build.
 Nothing else records it.
