@@ -1,0 +1,37 @@
+name: Native verification
+
+# The macOS side of CI, run by hand: the tests, which CI only compiles, and the
+# flake's package. Run on main it also pushes the package to the cache, so Macs
+# installing main download it instead of compiling.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+      - uses: nicknovitski/nix-develop@v1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: just test
+
+  nix:
+    uses: lambdalisue/nix-github-release/.github/workflows/build.yml@v0.1.3
+    with:
+      runners: '["macos-latest"]'
+      cachix-cache: ${{ vars.CACHIX_CACHE }}
+    secrets:
+      cachix-auth-token: ${{ github.ref == 'refs/heads/main' && secrets.CACHIX_AUTH_TOKEN || '' }}

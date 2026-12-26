@@ -32,7 +32,8 @@ Disposable development VMs driven from a CLI.
 ## Quality gate
 
 Run `just ci` before reporting a change as done. CI runs the same recipe on
-Linux, macOS and Windows.
+Linux and Windows, and only compiles the macOS code (`just darwin`); the manual
+**Native verification** workflow runs the tests on macOS.
 
 ## Layout
 

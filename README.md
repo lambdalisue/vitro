@@ -78,9 +78,10 @@ $ brew reinstall lambdalisue/tap/vitro
 ```
 
 With Nix, the flake installs vitro with its shell completions; QEMU comes from
-wherever you get it. Main's and every release's builds are kept in the `vitro`
-Cachix cache, which the flake offers on first use — accept it, or run
-`cachix use vitro` once, and this is a download rather than a Rust build:
+wherever you get it. Every release's builds, and main's for Linux, are kept in
+the `vitro` Cachix cache, which the flake offers on first use — accept it, or run
+`cachix use vitro` once, and this is a download rather than a Rust build. On a
+Mac, main may still have to be compiled; a release does not:
 
 ```console
 $ nix profile install github:lambdalisue/vitro          # main
@@ -397,9 +398,11 @@ $ nix develop
 $ just ci         # fmt, clippy, tests — what CI runs
 ```
 
-CI runs those checks on Linux, macOS and Windows. Linux matters most: it is the
+CI runs those checks on Linux and Windows. Linux matters most: it is the
 host this is least often developed on, and the one where a portability mistake
-would otherwise go unnoticed until somebody tried it.
+would otherwise go unnoticed until somebody tried it. The macOS code is linted,
+compiled and linked on Linux (`nix develop .#cross -c just darwin`) but not run;
+the **Native verification** workflow, started by hand, runs the tests on a Mac.
 
 Releasing starts from a GitHub release:
 
@@ -411,8 +414,9 @@ Then write the notes and publish a release tagged `vX.Y.Z` on GitHub. The tag
 is the only record of the version — `Cargo.toml` holds `0.0.0` and the workflow
 stamps the tag into it. The flake stamps it too, without being told the tag:
 `VERSION` is marked `export-subst`, so the archive GitHub serves for the tag
-carries the tag in it. From there the workflow builds a binary on a
-native runner for each of the six supported targets, attaches them to the
+carries the tag in it. From there the workflow builds a binary for
+each of the six supported targets — on a native runner, except that the two
+macOS ones are cross-compiled on Linux — attaches them to the
 release with their checksums, builds the flake from the tag into the Cachix
 cache once GitHub stops serving the archive it made of the commit before the
 tag existed, and publishes to crates.io once every target has built — because
