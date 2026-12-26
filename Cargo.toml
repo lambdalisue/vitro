@@ -32,7 +32,7 @@ clap = { version = "4", features = ["derive"] }
 clap_complete = "4.6.11"
 des = "0.9"
 fatfs = "0.3.6"
-fs4 = { version = "0.9", features = ["sync"] }
+fs4 = { version = "1.1", features = ["sync"] }
 fscommon = "0.1.1"
 humantime = "2.4.0"
 humantime-serde = "1"
