@@ -25,6 +25,7 @@ jobs:
       - uses: nicknovitski/nix-develop@v1
       - uses: Swatinem/rust-cache@v2
         with:
+          key: ${{ hashFiles('flake.nix', 'flake.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: just test
 
