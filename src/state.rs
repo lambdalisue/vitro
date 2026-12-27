@@ -6,12 +6,11 @@
 //! own is a reusable number, and acting on a stale one means signalling
 //! whatever inherited it.
 
-use std::fs;
+use std::fs::{self, TryLockError};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use fs4::fs_std::FileExt;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -476,15 +475,14 @@ impl Store {
             .open(&path)
             .with_context(|| format!("cannot open {}", path.display()))?;
 
-        // `try_lock_exclusive` reports "someone else holds it" as an error,
-        // not as `Ok(false)`. Letting that propagate untranslated would turn a
-        // second vitro running normally into an I/O failure.
-        match file.try_lock_exclusive() {
+        match file.try_lock() {
             Ok(()) => Ok(StateLock { _file: file }),
-            Err(e) if is_already_held(&e) => {
+            Err(TryLockError::WouldBlock) => {
                 bail!("another vitro is using {}", self.state_dir.display())
             }
-            Err(e) => Err(e).with_context(|| format!("cannot lock {}", path.display())),
+            Err(TryLockError::Error(e)) => {
+                Err(e).with_context(|| format!("cannot lock {}", path.display()))
+            }
         }
     }
 }
@@ -502,31 +500,6 @@ fn only_one(typed: &str, mut candidates: Vec<String>) -> Result<String> {
     }
     candidates.sort();
     bail!("{typed:?} matches {}; say which one", candidates.join(", "))
-}
-
-/// Whether a refused lock means somebody else is holding it.
-///
-/// Unix reports `WouldBlock`. Windows reports `ERROR_LOCK_VIOLATION`, which
-/// Rust does not map to it, so matching on the kind alone turned a second vitro
-/// running perfectly normally into an I/O failure there — the exact translation
-/// the caller is trying to avoid.
-fn is_already_held(error: &std::io::Error) -> bool {
-    if error.kind() == ErrorKind::WouldBlock {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        const ERROR_SHARING_VIOLATION: i32 = 32;
-        const ERROR_LOCK_VIOLATION: i32 = 33;
-        matches!(
-            error.raw_os_error(),
-            Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
-        )
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
 }
 
 /// Releases the state lock when dropped, including on an early return.
