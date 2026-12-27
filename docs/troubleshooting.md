@@ -62,6 +62,21 @@ desktop — an X server and a window manager are necessary but not sufficient,
 and a kernel without the virtio-gpu DRM driver produces a black screen no
 matter what else is right.
 
+## A Windows VM never reaches its desktop, but SSH works
+
+`vitro wait --desktop` does not return, and a screenshot shows "Your password
+has expired and must be changed." Windows expires a local account's password
+after 42 days, and an image built before vitro turned that off still has the
+limit, so every VM made from it stops there once the image is old enough.
+
+Rebuild the image, or repair it: start a VM from it, run this, and
+[promote](guests.md) the VM.
+
+```sh
+vitro exec <vm> -- 'Set-LocalUser -Name $env:USERNAME -PasswordNeverExpires $true'
+vitro restart --desktop <vm>
+```
+
 ## A Windows install sits at its first screen
 
 Almost always the ISO's architecture does not match the host's. Setup ignores
