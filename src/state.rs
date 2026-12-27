@@ -68,13 +68,15 @@ pub struct SysinfoProbe {
 
 impl SysinfoProbe {
     pub fn new() -> Self {
-        let mut system = sysinfo::System::new();
+        // Only a system sysinfo does not support fails here. Going on without
+        // the process table would make every running VM look dead.
+        let mut system = sysinfo::System::new().expect("sysinfo supports Linux, macOS and Windows");
         // Command lines are not collected by the default refresh, and finding
         // the process behind a Lume guest is a search through them.
         system.refresh_processes_specifics(
             sysinfo::ProcessesToUpdate::All,
             true,
-            sysinfo::ProcessRefreshKind::new()
+            sysinfo::ProcessRefreshKind::nothing()
                 .with_cmd(sysinfo::UpdateKind::Always)
                 .with_exe(sysinfo::UpdateKind::Always),
         );
