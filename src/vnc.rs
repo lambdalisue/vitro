@@ -112,8 +112,7 @@ pub fn auth_response(password: &str, challenge: &[u8; 16]) -> [u8; 16] {
     }
     let cipher = des::Des::new(&key.into());
     let mut response = *challenge;
-    for block in response.chunks_exact_mut(8) {
-        let block: &mut [u8; 8] = block.try_into().expect("chunks are eight bytes");
+    for block in response.as_chunks_mut::<8>().0 {
         cipher.encrypt_block(block.into());
     }
     response

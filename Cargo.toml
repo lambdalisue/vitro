@@ -4,7 +4,7 @@ name = "vitro"
 # workflow stamps it here before building and publishing.
 version = "0.0.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 description = "Disposable development VMs driven from a CLI"
 license = "MIT"
 repository = "https://github.com/lambdalisue/vitro"
@@ -32,7 +32,6 @@ clap = { version = "4", features = ["derive"] }
 clap_complete = "4.6.11"
 des = "0.9"
 fatfs = "0.3.6"
-fs4 = { version = "0.9", features = ["sync"] }
 fscommon = "0.1.1"
 humantime = "2.4.0"
 humantime-serde = "1"
