@@ -62,8 +62,11 @@ jobs:
         if: runner.os == 'Windows'
         with:
           tool: just
+      # Build scripts are linked against the glibc of the Nix shell, so a cache
+      # from before a flake update holds ones that cannot start.
       - uses: Swatinem/rust-cache@v2
         with:
+          key: ${{ hashFiles('flake.nix', 'flake.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The same gate as local development (justfile).
       - run: just ci
